@@ -22,15 +22,32 @@ Valid risk_level values are strictly: "High Risk", "Caution", or "Standard".
 Be accurate, cite exact quotes only, and never invent clauses not in the text.
 """
 
-CANDIDATE_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
-
 def _clean_key(api_key: str) -> str:
     return api_key.strip().strip('"').strip("'")
+
+def _get_available_flash_models(client) -> list[str]:
+    discovered = []
+    try:
+        for m in client.models.list():
+            name = getattr(m, "name", "")
+            methods = getattr(m, "supported_generation_methods", []) or []
+            if "gemini" in name.lower() and ("generateContent" in methods or not methods):
+                clean_name = name.replace("models/", "")
+                if "flash" in clean_name.lower() and "image" not in clean_name.lower() and "audio" not in clean_name.lower():
+                    discovered.append(clean_name)
+    except Exception:
+        pass
+    # Fallbacks ordered newest-first
+    fallbacks = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
+    for f in fallbacks:
+        if f not in discovered:
+            discovered.append(f)
+    return discovered
 
 def extract_text_from_image(api_key: str, image_bytes: bytes, mime_type: str) -> str:
     client = genai.Client(api_key=_clean_key(api_key))
     last_err = None
-    for model_name in CANDIDATE_MODELS:
+    for model_name in _get_available_flash_models(client):
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -54,7 +71,7 @@ def analyze_flagged_clauses(api_key: str, flagged_clauses: list[dict], language:
     )
 
     last_err = None
-    for model_name in CANDIDATE_MODELS:
+    for model_name in _get_available_flash_models(client):
         try:
             response = client.models.generate_content(
                 model=model_name,
